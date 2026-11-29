@@ -1,6 +1,6 @@
 # Lead to CRM Sync with AI Triage
 
-Demo video: https://www.loom.com/share/5349d23f60f04e05be9ccdcf1d31d175
+[Watch the demo video (6 min)](https://www.loom.com/share/5349d23f60f04e05be9ccdcf1d31d175)
 
 A proof of concept for a made-up company, Maple Comfort HVAC.
 
@@ -18,6 +18,8 @@ When someone asks for a quote on the website, the script:
 4. Posts an alert in Slack, with urgent leads first
 
 If the AI is down or gives an odd answer, the lead is marked "unknown" and still goes into HubSpot. The AI never blocks the CRM.
+
+The AI step runs on IBM watsonx.ai by default. Set `AI_PROVIDER=azure` in `.env` and it runs on a model deployed in Azure OpenAI instead. I've run it on both.
 
 ## What a run looks like
 
@@ -73,7 +75,7 @@ Say 15 web leads a week at 4 minutes each to type in. That's about an hour a wee
 
 ## Run it yourself
 
-1. Copy `.env.example` to `.env` and add your HubSpot service key, Slack webhook URL, IBM Cloud API key and watsonx project ID
+1. Copy `.env.example` to `.env` and add your HubSpot service key, Slack webhook URL, IBM Cloud API key and watsonx project ID (or your Azure OpenAI endpoint, key and deployment name)
 2. `pip install requests python-dotenv`
 3. `python3 sync_leads.py --ai-test` checks the AI step only and writes nothing
 4. `python3 sync_leads.py` runs the full sync
