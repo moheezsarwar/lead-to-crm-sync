@@ -1,6 +1,6 @@
 # Lead to CRM Sync with AI Triage
 
-Demo video (2 min): add link
+Demo video: https://www.loom.com/share/5349d23f60f04e05be9ccdcf1d31d175
 
 A proof of concept for a made-up company, Maple Comfort HVAC.
 
