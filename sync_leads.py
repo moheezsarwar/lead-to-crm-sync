@@ -1,7 +1,7 @@
 """
 1. Reads leads from leads.csv.
 2. Skips leads with no email, and duplicates (in the file or already in HubSpot)
-3. Asks an IBM watsonx.ai Granite model to mark each new lead URGENT or ROUTINE
+3. Asks an IBM watsonx.ai Granite model (or a model on Azure OpenAI) to mark each new lead URGENT or ROUTINE
    and write a one-line summary. If the AI fails or gives an odd answer, the
    lead is marked "unknown" and still goes into HubSpot
 4. Creates a HubSpot contact and a linked deal
@@ -23,12 +23,18 @@ load_dotenv()
 HUBSPOT_TOKEN = os.getenv("HUBSPOT_TOKEN", "").strip()
 SLACK_WEBHOOK_URL = os.getenv("SLACK_WEBHOOK_URL", "").strip()
 
-AI_PROVIDER = os.getenv("AI_PROVIDER", "watsonx").strip().lower()  # watsonx or none
+AI_PROVIDER = os.getenv("AI_PROVIDER", "watsonx").strip().lower()  # watsonx, azure or none
 WATSONX_API_KEY = os.getenv("WATSONX_API_KEY", "").strip()
 WATSONX_PROJECT_ID = os.getenv("WATSONX_PROJECT_ID", "").strip()
 WATSONX_URL = os.getenv("WATSONX_URL", "https://us-south.ml.cloud.ibm.com").strip().rstrip("/")
 WATSONX_MODEL_ID = os.getenv("WATSONX_MODEL_ID", "ibm/granite-4-h-small").strip()
 WATSONX_VERSION = "2024-05-31"  # IBM's API needs a version date on every call
+
+# Second provider: Azure OpenAI. Set AI_PROVIDER=azure in .env to use it
+AZURE_OPENAI_ENDPOINT = os.getenv("AZURE_OPENAI_ENDPOINT", "").strip().rstrip("/")
+AZURE_OPENAI_API_KEY = os.getenv("AZURE_OPENAI_API_KEY", "").strip()
+AZURE_OPENAI_DEPLOYMENT = os.getenv("AZURE_OPENAI_DEPLOYMENT", "").strip()  # the name you gave the model deployment
+AZURE_OPENAI_VERSION = "2024-10-21"
 
 HUBSPOT_API = "https://api.hubapi.com/crm/v3/objects"
 CSV_FILE = "leads.csv"
@@ -146,6 +152,25 @@ def ask_watsonx(message):
     return r.json()["choices"][0]["message"]["content"]
 
 
+def ask_azure(message):
+    """Send one customer message to a model deployed on Azure OpenAI and return its raw reply."""
+    if not (AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_API_KEY and AZURE_OPENAI_DEPLOYMENT):
+        raise RuntimeError("AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_API_KEY or AZURE_OPENAI_DEPLOYMENT is missing in .env")
+    url = (f"{AZURE_OPENAI_ENDPOINT}/openai/deployments/{AZURE_OPENAI_DEPLOYMENT}"
+           f"/chat/completions?api-version={AZURE_OPENAI_VERSION}")
+    headers = {"api-key": AZURE_OPENAI_API_KEY, "Content-Type": "application/json"}
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": message}]
+    r = requests.post(url, headers=headers, timeout=TIMEOUT,
+                      json={"messages": messages, "max_tokens": 60, "temperature": 0})
+    if r.status_code == 400:
+        # Some newer models don't accept max_tokens or temperature, so try once without them
+        r = requests.post(url, headers=headers, timeout=TIMEOUT,
+                          json={"messages": messages, "max_completion_tokens": 400})
+    if r.status_code != 200:
+        raise RuntimeError(f"Azure OpenAI HTTP {r.status_code}: {r.text[:200]}")
+    return r.json()["choices"][0]["message"]["content"]
+
+
 def parse_triage(text):
     """Read 'PRIORITY | SUMMARY'. Anything else counts as UNKNOWN."""
     if not isinstance(text, str):
@@ -167,7 +192,7 @@ def triage(message):
     if AI_PROVIDER == "none":
         return "UNKNOWN", "", "AI turned off"
     try:
-        raw = ask_watsonx(message)
+        raw = ask_azure(message) if AI_PROVIDER == "azure" else ask_watsonx(message)
         priority, summary = parse_triage(raw)
         if priority == "UNKNOWN":
             return "UNKNOWN", "", f"unexpected AI reply: {raw[:60]!r}"
